@@ -1,0 +1,62 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Breast cancer detection study</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.35.2/plotly.min.js"></script>
+<style>
+:root{--ink:#2b1233;--rose:#c2255c;--teal:#0b7a75;--paper:#fbf7fa}
+*{box-sizing:border-box}body{margin:0;font:16px/1.6 Figtree,sans-serif;color:var(--ink);background:repeating-radial-gradient(circle at 85% 0,transparent 0 46px,#c2255c12 47px 48px),var(--paper)}
+header,main{max-width:1100px;margin:auto;padding:24px}h1{font:600 clamp(2rem,5vw,3.5rem)/1.1 Fraunces,serif;max-width:18ch;margin:32px 0 12px}h2{font-family:Fraunces,serif;margin:0 0 12px}
+section{background:#fff;border:1px solid #ecdde8;border-radius:20px;padding:24px;margin-bottom:24px;overflow:auto}
+button,.btn{position:relative;overflow:hidden;display:inline-block;border:0;border-radius:99px;padding:10px 22px;background:var(--rose);color:#fff;font:600 1rem Figtree,sans-serif;cursor:pointer;text-decoration:none;transition:transform .12s;margin:0 8px 8px 0}
+button:active,.btn:active{transform:scale(.95)}button.off{background:#ecdde8;color:var(--ink)}
+.ripple{position:absolute;border-radius:50%;background:#fff6;width:20px;height:20px;margin:-10px;animation:r .6s forwards;pointer-events:none}@keyframes r{to{transform:scale(12);opacity:0}}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+table{border-collapse:collapse;width:100%;font-size:.9rem}td,th{padding:7px;border-bottom:1px solid #eee;text-align:right}td:first-child,th:first-child{text-align:left}
+label{display:block;font-weight:600}input,select{width:100%;padding:9px;border:1px solid #cdb5c8;border-radius:10px;font:inherit}
+:focus-visible{outline:3px solid var(--teal)}#dash{display:none}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media print{button,.btn,#load,#form{display:none}section{break-inside:avoid}}
+</style></head><body>
+<header><h1>Optimization techniques for early breast cancer detection</h1><p>A comparative study on the UCTH clinical dataset. Academic demo, not for diagnosis.</p></header>
+<main>
+<section id="load"><h2>Load the dataset</h2><p>Choose the UCTH CSV or Excel file. Training can take a few minutes.</p>
+<input type="file" id="file" accept=".csv,.xlsx"><p><button id="train">Train models</button></p><p id="msg" role="status"></p></section>
+<div id="dash">
+<section><h2>Results</h2><button data-p="paper">Paper method</button><button data-p="corrected">Corrected method</button><a class="btn" href="/api/export.csv">Export CSV</a><button onclick="print()">Save as PDF</button>
+<p id="note"></p><table id="table"></table></section>
+<section class="grid"><div id="acc"></div><div id="roc"></div><div id="imp"></div><div id="conv"></div><div id="cm"></div><div id="dnn"></div></section>
+<section><h2>Patients in 3D</h2><div id="scatter" style="height:500px"></div></section>
+<section id="form"><h2>Try a prediction</h2><p>Uses SVM+GWO from the corrected method.</p><div class="grid" id="fields"></div><p><button id="go">Predict</button></p><h2 id="out" role="status"></h2><table id="hist"></table></section>
+</div></main>
+<script>
+const $=s=>document.querySelector(s),F=["Age","Menopause","Tumor_Size","Inv_Nodes","Breast","Metastasis","Breast_Quadrant","History"];
+let data,proto="paper";
+document.addEventListener("pointerdown",e=>{const b=e.target.closest("button,.btn");if(!b)return;const r=b.getBoundingClientRect(),s=document.createElement("span");s.className="ripple";s.style.left=e.clientX-r.left+"px";s.style.top=e.clientY-r.top+"px";b.append(s);setTimeout(()=>s.remove(),600)});
+async function api(u,o){const r=await fetch(u,o),j=await r.json().catch(()=>({detail:"Server error. Check the terminal."}));if(!r.ok)throw Error(j.detail);return j}
+const plot=(id,t,title,extra={})=>Plotly.react(id,t,{title,paper_bgcolor:"transparent",margin:{l:60,r:15,t:50,b:90},colorway:["#c2255c","#0b7a75","#6b3fa0","#e8890c","#2b1233","#3c6fd1"],...extra},{responsive:true,displaylogo:false});
+function show(){
+ $("#dash").style.display="block";const d=data[proto],n=Object.keys(d.models),m=Object.values(d.models);
+ document.querySelectorAll("[data-p]").forEach(b=>b.className=b.dataset.p==proto?"":"off");
+ $("#note").textContent=`${d.n} patients, ${d.test} in the test set. `+(proto=="paper"?"Features are selected using the test set, so these scores are optimistic. ":"Features are selected by 5-fold cross-validation on training data only. ")+(d.warning||"")+" "+Object.entries(d.selection).map(([k,v])=>k+": "+v.features.join(", ")).join(". ");
+ const C=["accuracy","recall","specificity","precision","f1","rmse","mse","mcc","kappa","auc"];
+ $("#table").innerHTML="<tr><th>Model</th>"+C.map(c=>`<th>${c}</th>`).join("")+"</tr>"+n.map((k,i)=>`<tr><td>${k}</td>`+C.map(c=>`<td>${m[i][c].toFixed(3)}</td>`).join("")+"</tr>").join("");
+ plot("acc",[{type:"bar",x:n,y:m.map(v=>v.accuracy)}],"Accuracy");
+ plot("roc",n.map((k,i)=>({x:m[i].roc[0],y:m[i].roc[1],name:k,mode:"lines"})),"ROC curves",{showlegend:false});
+ plot("imp",[{type:"bar",x:Object.keys(d.importance),y:Object.values(d.importance)}],"Feature importance");
+ plot("conv",Object.entries(d.selection).map(([k,v])=>({y:v.history,name:k})),"Best fitness by iteration");
+ plot("cm",[{type:"heatmap",z:m.map(v=>v.cm),x:["TN","FP","FN","TP"],y:n,texttemplate:"%{z}",colorscale:"RdPu"}],"Confusion counts",{margin:{l:190,t:50}});
+ const h=d.dnn_history;$("#dnn").style.display=h?"":"none";if(h)plot("dnn",[{y:h.accuracy,name:"train"},{y:h.val_accuracy,name:"validation"}],"DNN accuracy by epoch");
+}
+function ready(j){data=j;show();
+ const P=data.points,col=(i)=>P.x.map(r=>r[i]);
+ plot("scatter",[0,1].map(c=>{const q=i=>col(i).filter((_,k)=>P.y[k]==c);return{type:"scatter3d",mode:"markers",name:c?"Malignant":"Benign",x:q(0),y:q(2),z:q(3),marker:{size:4}}}),"",{scene:{xaxis:{title:"Age"},yaxis:{title:"Tumor size"},zaxis:{title:data.maps.Inv_Nodes?"Inv nodes (code)":"Inv nodes"}}});
+ $("#fields").innerHTML=F.map(f=>`<label>${f.replace("_"," ")}${data.maps[f]?`<select name="${f}">${data.maps[f].map(v=>`<option>${v}</option>`).join("")}</select>`:`<input name="${f}" type="number" step="any" min="0">`}</label>`).join("");
+}
+document.querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>{proto=b.dataset.p;show()});
+$("#train").onclick=async e=>{const f=$("#file").files[0];if(!f)return $("#msg").textContent="Choose a file first.";const body=new FormData();body.append("file",f);e.target.disabled=true;$("#msg").textContent="Training…";
+ try{ready(await api("/api/train",{method:"POST",body}));$("#msg").textContent="Training finished."}catch(x){$("#msg").textContent=x.message}e.target.disabled=false};
+async function hist(){$("#hist").innerHTML=(await api("/api/history")).map(r=>`<tr><td>${r[0]} UTC</td><td>${r[1]}</td><td>${(r[2]*100).toFixed(1)}% malignant</td></tr>`).join("")}
+$("#go").onclick=async()=>{const v={};document.querySelectorAll("#fields [name]").forEach(i=>v[i.name]=i.value);
+ try{const r=await api("/api/predict",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(v)});$("#out").textContent=`${r.label} (estimated malignancy probability ${(r.probability*100).toFixed(1)}%)`;hist()}catch(x){$("#out").textContent=x.message}};
+api("/api/results").then(j=>{ready(j);hist()}).catch(()=>{});
+</script></body></html>
